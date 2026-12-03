@@ -8,6 +8,7 @@
 import os
 import json
 import random
+import re
 import hashlib
 from datetime import datetime
 from functools import wraps
@@ -146,52 +147,71 @@ def save_user_data(token, data):
     with open(filepath, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
-def chinese_number_to_int(text):
-    """将中文数字转换为阿拉伯数字，用于排序
-    支持：一、二、三...九、十、十一...十九、二十...九十九
+CN_DIGIT = {
+    '零': 0, '一': 1, '二': 2, '三': 3, '四': 4,
+    '五': 5, '六': 6, '七': 7, '八': 8, '九': 9
+}
+
+def cn_number_to_int(text):
+    """解析中文数字，支持零到九十九
+    无法解析时返回 None
     """
-    # 特殊情况：导论排在最前面
-    if '导论' in text:
-        return 0
+    if not text:
+        return None
     
-    # 提取"第X章"中的X
-    import re
-    match = re.search(r'第(.+?)章', text)
-    if not match:
-        return 999  # 无法识别的放在最后
+    # 阿拉伯数字直接转换
+    if text.isdigit():
+        return int(text)
     
-    num_text = match.group(1)
+    if len(text) == 1:
+        # 单独的「十」表示 10
+        return 10 if text == '十' else CN_DIGIT.get(text)
     
-    # 中文数字映射
-    cn_num = {
-        '一': 1, '二': 2, '三': 3, '四': 4, '五': 5,
-        '六': 6, '七': 7, '八': 8, '九': 9, '十': 10,
-        '零': 0
-    }
+    # "十X"：十一、十二...十九
+    if text.startswith('十') and len(text) == 2:
+        ones = CN_DIGIT.get(text[1])
+        return 10 + ones if ones is not None else None
     
-    # 如果直接是阿拉伯数字
-    if num_text.isdigit():
-        return int(num_text)
+    # "X十"：二十、三十...九十
+    if text.endswith('十') and len(text) == 2:
+        tens = CN_DIGIT.get(text[0])
+        return tens * 10 if tens is not None else None
     
-    # 单个字符的情况
-    if len(num_text) == 1:
-        return cn_num.get(num_text, 999)
+    # "X十Y"：二十一、三十五...九十九
+    if len(text) == 3 and text[1] == '十':
+        tens = CN_DIGIT.get(text[0])
+        ones = CN_DIGIT.get(text[2])
+        if tens is None or ones is None:
+            return None
+        return tens * 10 + ones
     
-    # "十X" 的情况（十一、十二...十九）
-    if num_text.startswith('十') and len(num_text) == 2:
-        return 10 + cn_num.get(num_text[1], 0)
+    return None
+
+def project_sort_key(display_name):
+    """项目文件的排序键
+
+    识别顺序：导论 → 第X章 → 名称中的数字（如年份）→ 名称本身。
+    无法识别的排在有编号的项目之后，且彼此按名称排列，
+    不受文件系统返回顺序影响。
+    """
+    # 导论排在最前
+    if '导论' in display_name:
+        return (0, 0, display_name)
     
-    # "X十" 的情况（二十、三十...九十）
-    if num_text.endswith('十') and len(num_text) == 2:
-        return cn_num.get(num_text[0], 0) * 10
+    # 第X章
+    match = re.search(r'第(.+?)章', display_name)
+    if match:
+        num = cn_number_to_int(match.group(1))
+        if num is not None:
+            return (1, num, display_name)
     
-    # "X十Y" 的情况（二十一、三十五...九十九）
-    if '十' in num_text and len(num_text) == 3:
-        tens = cn_num.get(num_text[0], 0) * 10
-        ones = cn_num.get(num_text[2], 0)
-        return tens + ones
+    # 名称中的数字（年份、卷号等）
+    digits = re.findall(r'\d+', display_name)
+    if digits:
+        return (2, int(digits[0]), display_name)
     
-    return 999  # 无法识别的放在最后
+    # 识别不出编号：按名称排，落在最后
+    return (3, 0, display_name)
 
 def get_available_projects():
     """获取所有可用的题目项目，支持文件夹结构"""
@@ -221,8 +241,7 @@ def get_available_projects():
                     })
             
             if folder_projects:
-                # 使用中文数字智能排序
-                folders[folder_name] = sorted(folder_projects, key=lambda x: chinese_number_to_int(x['display_name']))
+                folders[folder_name] = sorted(folder_projects, key=lambda x: project_sort_key(x['display_name']))
         
         # 如果是JSON文件（直接在data目录下）
         elif item.endswith('.json'):
