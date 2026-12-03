@@ -376,14 +376,18 @@ def projects():
         
         # 获取用户在该项目的进度
         project_data = user_data.get(project_id, {})
-        answered = len(project_data.get('answers', {}))
-        correct = sum(1 for v in project_data.get('answers', {}).values() if v.get('correct'))
+        answers = project_data.get('answers', {})
+        answered = len(answers)
+        correct = sum(1 for v in answers.values() if v.get('correct'))
+        # 错题：作答过且判为错误的题
+        wrong = sum(1 for v in answers.values() if not v.get('correct', False))
         
         return {
             **project,
             'total': total,
             'answered': answered,
-            'correct': correct
+            'correct': correct,
+            'wrong': wrong
         }
     
     # 为文件夹中的项目添加进度
@@ -406,7 +410,7 @@ def practice(project_name, mode):
     - 独立文件：文件名（不含.json）
     - 文件夹内文件：文件夹名+文件名（不含.json）
     """
-    if mode not in ['memorize', 'sequential', 'random']:
+    if mode not in ['memorize', 'sequential', 'random', 'wrong']:
         return redirect(url_for('projects'))
     
     questions = load_project_questions(project_name)
@@ -426,13 +430,42 @@ def practice(project_name, mode):
     # 获取用户数据
     user_data = get_user_data(session['token'])
     project_data = user_data.get(project_name, {'answers': {}})
+    answers = project_data.get('answers', {})
+    
+    if mode == 'wrong':
+        # 错题重练：只保留做错的题，其余题一概不出现在本次练习中
+        wrong_indices = set()
+        for key, value in answers.items():
+            if not isinstance(value, dict) or value.get('correct', False):
+                continue
+            try:
+                wrong_indices.add(int(key))
+            except (TypeError, ValueError):
+                continue
+        
+        parsed_questions = [q for q in parsed_questions if q['index'] in wrong_indices]
+        
+        if not parsed_questions:
+            flash('暂无错题，继续保持！', 'success')
+            return redirect(url_for('projects'))
+        
+        # 历史错答与作答区分开传：作答区留空以便重做，历史错答供提交后对比
+        previous_answers = {k: v for k, v in answers.items()
+                            if k.lstrip('-').isdigit() and int(k) in wrong_indices}
+        user_answers = {}
+        total = len(parsed_questions)
+    else:
+        previous_answers = {}
+        user_answers = answers
+        total = len(questions)
     
     return render_template('practice.html',
                          project_name=project_name,
                          mode=mode,
                          questions=parsed_questions,
-                         user_answers=project_data.get('answers', {}),
-                         total=len(questions))
+                         user_answers=user_answers,
+                         previous_answers=previous_answers,
+                         total=total)
 
 @app.route('/api/submit_answer', methods=['POST'])
 @login_required

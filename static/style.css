@@ -114,6 +114,18 @@ body {
     background-color: #dc2626;
 }
 
+.btn-disabled {
+    background-color: var(--bg-color);
+    color: var(--text-muted);
+    border: 1px solid var(--border-color);
+    cursor: not-allowed;
+    opacity: 0.65;
+}
+
+.btn-disabled:hover {
+    transform: none;
+}
+
 .btn-outline {
     background-color: transparent;
     border: 1px solid var(--border-color);
@@ -593,6 +605,11 @@ input[type="password"]:focus {
 .option-content {
     flex: 1;
     line-height: 1.6;
+}
+
+.feedback-hint {
+    color: var(--text-muted);
+    font-size: 0.85rem;
 }
 
 /* 答案反馈区 */

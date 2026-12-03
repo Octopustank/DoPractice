@@ -6,13 +6,13 @@
     'use strict';
     
     // 获取页面数据
-    const { projectName, mode, questions, userAnswers, total } = window.practiceData;
+    const { projectName, mode, questions, userAnswers, previousAnswers, total } = window.practiceData;
     
     // 状态管理
     const state = {
-        currentIndex: 0,
+        currentIndex: 0,      // 当前所在位置（questions 数组下标）
         selectedOptions: [],
-        localAnswers: { ...userAnswers },  // 本地答案缓存
+        localAnswers: { ...userAnswers },  // 本地答案缓存，键为题目原始题号
         isSubmitted: false
     };
     
@@ -46,7 +46,7 @@
             // 随机模式：从未答题目中随机选择
             const unanswered = getUnansweredIndices();
             if (unanswered.length > 0) {
-                state.currentIndex = unanswered[Math.floor(Math.random() * unanswered.length)];
+                goToQuestion(unanswered[Math.floor(Math.random() * unanswered.length)]);
             }
         }
         
@@ -56,14 +56,14 @@
         bindEvents();
     }
     
-    // 获取未答题目索引
+    // 获取未答题目索引（返回题目原始题号）
     function getUnansweredIndices() {
         const indices = [];
-        for (let i = 0; i < questions.length; i++) {
-            if (!state.localAnswers[String(i)]) {
-                indices.push(i);
+        questions.forEach(question => {
+            if (!state.localAnswers[String(question.index)]) {
+                indices.push(question.index);
             }
-        }
+        });
         return indices;
     }
     
@@ -72,7 +72,7 @@
         const question = questions[state.currentIndex];
         if (!question) return;
         
-        // 更新题号
+        // 更新题号（错题模式下显示错题序号，其余模式与原题号一致）
         elements.currentNum.textContent = state.currentIndex + 1;
         
         // 更新题型
@@ -81,9 +81,12 @@
         // 更新题干
         elements.questionText.textContent = question.text;
         
-        // 检查是否已答过此题
-        const previousAnswer = state.localAnswers[String(state.currentIndex)];
+        // 检查是否已答过此题（按原始题号查记录）
+        const previousAnswer = state.localAnswers[String(question.index)];
         state.isSubmitted = !!previousAnswer;
+        
+        // 错题模式：重做时不展示上次作答，避免提前透露答案
+        const lastWrong = mode === 'wrong' ? previousAnswers[String(question.index)] : null;
         
         // 清空选中状态
         state.selectedOptions = previousAnswer ? previousAnswer.answer.split('') : [];
@@ -92,7 +95,7 @@
         renderOptions(question, previousAnswer);
         
         // 渲染反馈区
-        renderFeedback(question, previousAnswer);
+        renderFeedback(question, previousAnswer, lastWrong);
         
         // 更新按钮状态
         updateButtonStates();
@@ -186,7 +189,7 @@
     }
     
     // 渲染反馈区
-    function renderFeedback(question, previousAnswer) {
+    function renderFeedback(question, previousAnswer, lastWrong) {
         elements.feedbackArea.classList.remove('hidden', 'correct', 'wrong', 'memorize');
         
         if (mode === 'memorize') {
@@ -202,9 +205,16 @@
                 elements.feedbackArea.classList.add('wrong');
                 elements.feedbackContent.innerHTML = `<strong>✗ 回答错误</strong><br>你的答案：${previousAnswer.answer}<br>正确答案：${question.answer}`;
             }
+            
+            // 提交之后才补充上次答错的答案
+            if (lastWrong) {
+                elements.feedbackContent.innerHTML +=
+                    `<br><span class="feedback-hint">上次你选的是：${lastWrong.answer}</span>`;
+            }
         } else {
             // 未答：隐藏反馈区
             elements.feedbackArea.classList.add('hidden');
+            elements.feedbackContent.innerHTML = '';
         }
     }
     
@@ -223,7 +233,7 @@
             const unanswered = getUnansweredIndices();
             elements.nextBtn.disabled = unanswered.length === 0;
         } else {
-            // 顺序/背题模式：根据题目索引决定
+            // 顺序/背题/错题模式：根据题目位置决定
             elements.nextBtn.disabled = state.currentIndex === questions.length - 1;
         }
         
@@ -245,7 +255,8 @@
         if (state.selectedOptions.length === 0 || state.isSubmitted) return;
         
         const answer = state.selectedOptions.join('');
-        const submitIndex = state.currentIndex;  // 🔒 锁定当前题目索引
+        const submitPos = state.currentIndex;              // 🔒 锁定当前位置
+        const submitIndex = questions[submitPos].index;   // 🔒 锁定原始题号：错题模式下位置与题号不同
         
         // 🔒 立即标记为已提交，防止重复提交
         state.isSubmitted = true;
@@ -259,7 +270,7 @@
                 },
                 body: JSON.stringify({
                     project: projectName,
-                    index: submitIndex,  // 使用锁定的索引
+                    index: submitIndex,  // 使用原始题号
                     answer: answer
                 })
             });
@@ -267,14 +278,14 @@
             const result = await response.json();
             
             if (result.success) {
-                // 更新本地状态（使用锁定的索引）
+                // 更新本地状态（按原始题号存）
                 state.localAnswers[String(submitIndex)] = {
                     answer: answer,
                     correct: result.correct
                 };
                 
                 // 只有当前还在同一题时才重新渲染
-                if (state.currentIndex === submitIndex) {
+                if (state.currentIndex === submitPos) {
                     renderQuestion();
                     // 提交后移除所有按钮的焦点，防止意外按Enter触发其他按钮
                     document.activeElement?.blur();
@@ -296,11 +307,12 @@
         }
     }
     
-    // 跳转到指定题目
-    function goToQuestion(index) {
-        if (index < 0 || index >= questions.length) return;
+    // 跳转到指定题目（参数为题目原始题号）
+    function goToQuestion(originalIndex) {
+        const position = questions.findIndex(q => q.index === originalIndex);
+        if (position < 0) return;
         
-        state.currentIndex = index;
+        state.currentIndex = position;
         state.selectedOptions = [];
         state.isSubmitted = false;
         
@@ -315,7 +327,7 @@
     // 上一题
     function goPrev() {
         if (state.currentIndex > 0) {
-            goToQuestion(state.currentIndex - 1);
+            goToQuestion(questions[state.currentIndex - 1].index);
         }
     }
     
@@ -332,9 +344,9 @@
                 alert('恭喜！所有题目已完成！');
             }
         } else {
-            // 顺序模式和背题模式
+            // 顺序模式、背题模式、错题模式
             if (state.currentIndex < questions.length - 1) {
-                goToQuestion(state.currentIndex + 1);
+                goToQuestion(questions[state.currentIndex + 1].index);
             }
         }
     }
@@ -345,7 +357,7 @@
         
         let prevIsMulti = null;
         
-        questions.forEach((question, index) => {
+        questions.forEach((question, position) => {
             // 检测题目类型变化，插入分隔符
             if (prevIsMulti !== null && question.is_multi !== prevIsMulti) {
                 const separator = document.createElement('div');
@@ -356,19 +368,21 @@
             
             const div = document.createElement('div');
             div.className = 'card-item';
-            div.textContent = index + 1;
-            div.dataset.index = index;
+            div.textContent = position + 1;
+            div.dataset.index = question.index;
             
-            const answer = state.localAnswers[String(index)];
+            // 本次作答优先，否则回落到错题模式下的历史错答
+            const answer = state.localAnswers[String(question.index)]
+                          || previousAnswers[String(question.index)];
             if (answer) {
                 div.classList.add(answer.correct ? 'correct' : 'wrong');
             }
             
-            if (index === state.currentIndex) {
+            if (position === state.currentIndex) {
                 div.classList.add('current');
             }
             
-            div.addEventListener('click', () => goToQuestion(index));
+            div.addEventListener('click', () => goToQuestion(question.index));
             
             elements.cardGrid.appendChild(div);
         });
@@ -376,8 +390,8 @@
     
     // 更新答题卡当前项
     function updateCardCurrent() {
-        document.querySelectorAll('.card-item').forEach((item, index) => {
-            if (index === state.currentIndex) {
+        document.querySelectorAll('.card-item').forEach((item, position) => {
+            if (position === state.currentIndex) {
                 item.classList.add('current');
             } else {
                 item.classList.remove('current');
@@ -387,8 +401,10 @@
     
     // 更新统计信息
     function updateStats() {
-        const answered = Object.keys(state.localAnswers).length;
-        const correct = Object.values(state.localAnswers).filter(a => a.correct).length;
+        // 错题模式下历史错答也算作已答，本次作答覆盖历史记录
+        const merged = { ...previousAnswers, ...state.localAnswers };
+        const answered = Object.keys(merged).length;
+        const correct = Object.values(merged).filter(a => a.correct).length;
         
         elements.statTotal.textContent = total;
         elements.statAnswered.textContent = answered;

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ project_name }} - {% if mode == 'memorize' %}背题模式{% elif mode == 'sequential' %}顺序练习{% else %}随机练习{% endif %}{% endblock %}
+{% block title %}{{ project_name }} - {% if mode == 'memorize' %}背题模式{% elif mode == 'sequential' %}顺序练习{% elif mode == 'wrong' %}只练错题{% else %}随机练习{% endif %}{% endblock %}
 
 {% block extra_head %}
 <script>
@@ -10,6 +10,7 @@
         mode: {{ mode | tojson }},
         questions: {{ questions | tojson }},
         userAnswers: {{ user_answers | tojson }},
+        previousAnswers: {{ previous_answers | tojson }},
         total: {{ total }}
     };
 </script>
@@ -24,6 +25,7 @@
             <h1 class="header-title">
                 {% if mode == 'memorize' %}📖 背题模式
                 {% elif mode == 'sequential' %}📝 顺序练习
+                {% elif mode == 'wrong' %}❌ 只练错题
                 {% else %}🎲 随机练习{% endif %}
             </h1>
             <span class="header-subtitle">{{ project_name }}</span>

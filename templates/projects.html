@@ -36,6 +36,7 @@
                             <span class="stat">共 <strong>{{ project.total }}</strong> 题</span>
                             <span class="stat">已答 <strong>{{ project.answered }}</strong> 题</span>
                             <span class="stat">正确 <strong>{{ project.correct }}</strong> 题</span>
+                            <span class="stat">错误 <strong>{{ project.wrong }}</strong> 题</span>
                         </div>
                         
                         {% if project.total > 0 %}
@@ -55,6 +56,13 @@
                             <a href="{{ url_for('practice', project_name=project.id, mode='random') }}" class="btn btn-accent">
                                 🎲 随机练习
                             </a>
+                            {% if project.wrong > 0 %}
+                            <a href="{{ url_for('practice', project_name=project.id, mode='wrong') }}" class="btn btn-danger">
+                                ❌ 只练错题 ({{ project.wrong }})
+                            </a>
+                            {% else %}
+                            <span class="btn btn-disabled" title="还没有错题，先做几题吧">❌ 只练错题 (0)</span>
+                            {% endif %}
                         </div>
                     </div>
                     {% endfor %}
@@ -74,6 +82,7 @@
                         <span class="stat">共 <strong>{{ project.total }}</strong> 题</span>
                         <span class="stat">已答 <strong>{{ project.answered }}</strong> 题</span>
                         <span class="stat">正确 <strong>{{ project.correct }}</strong> 题</span>
+                        <span class="stat">错误 <strong>{{ project.wrong }}</strong> 题</span>
                     </div>
                     
                     {% if project.total > 0 %}
@@ -93,6 +102,13 @@
                         <a href="{{ url_for('practice', project_name=project.id, mode='random') }}" class="btn btn-accent">
                             🎲 随机练习
                         </a>
+                        {% if project.wrong > 0 %}
+                        <a href="{{ url_for('practice', project_name=project.id, mode='wrong') }}" class="btn btn-danger">
+                            ❌ 只练错题 ({{ project.wrong }})
+                        </a>
+                        {% else %}
+                        <span class="btn btn-disabled" title="还没有错题，先做几题吧">❌ 只练错题 (0)</span>
+                        {% endif %}
                     </div>
                 </div>
                 {% endfor %}
